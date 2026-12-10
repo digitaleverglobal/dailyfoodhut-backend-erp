@@ -22,7 +22,7 @@ const SupplierHistory = db.supplierHistory;
 
 // Receiving a requisition line is what brings the item in: once its status is
 // "Item Received" (or later "Completed") it owns one Item Purchase (Item Stock
-// + cost at amount ÷ quantity, via the Item Purchase service so stock
+// + cost at amount ÷ net quantity, via the Item Purchase service so stock
 // movements and costing follow that path) and one Unpaid SupplierHistory row
 // (the supplier's due — Item Purchase itself no longer posts dues). Edits keep
 // both in step; moving back to an earlier status or deleting removes them.
@@ -46,7 +46,8 @@ const toDateKey = (value) =>
 const buildPurchasePayload = (requisition) => ({
   itemId: requisition.itemId,
   unit: requisition.unit || "Pcs",
-  unitValue: Number(requisition.quantity || 0),
+  // Stock comes in at the net quantity, so the unit cost is amount ÷ net.
+  unitValue: Number(requisition.netQuantity ?? requisition.quantity ?? 0),
   cost: Number(requisition.amount || 0),
   date: toDateKey(requisition.date),
   supplierId: normalizeOptionalId(requisition.supplierId),
@@ -287,6 +288,8 @@ const buildOthersCostPayload = (data = {}, existing = null) => {
     name: OTHERS_COST,
     itemId: null,
     quantity: 0,
+    reduceQuantity: 0,
+    netQuantity: 0,
     unit: null,
     amount: 0,
     othersCost: amount,
@@ -320,8 +323,23 @@ const buildPayload = async (data = {}, existing = null, options = {}) => {
       ? Number(data.othersCost || 0)
       : Number(existing?.othersCost || 0);
 
+  const reduceQuantity =
+    data.reduceQuantity !== undefined
+      ? Number(data.reduceQuantity || 0)
+      : Number(existing?.reduceQuantity || 0);
+
   if (Number(quantity) <= 0) {
     throw new ApiError(400, "Quantity must be greater than 0");
+  }
+  if (reduceQuantity < 0) {
+    throw new ApiError(400, "Reduce quantity cannot be negative");
+  }
+  if (reduceQuantity > Number(quantity)) {
+    throw new ApiError(400, "Reduce quantity cannot be more than purchase quantity");
+  }
+  // Stock and unit cost (amount ÷ net) need at least one unit left.
+  if (Number(quantity) - reduceQuantity <= 0) {
+    throw new ApiError(400, "Net quantity must be greater than 0");
   }
   if (othersCost < 0) {
     throw new ApiError(400, "Other cost cannot be negative");
@@ -335,6 +353,8 @@ const buildPayload = async (data = {}, existing = null, options = {}) => {
         ? data.procurement || null
         : existing?.procurement || null,
     quantity,
+    reduceQuantity,
+    netQuantity: Number(quantity) - reduceQuantity,
     unit:
       data.unit !== undefined ? data.unit || "Pcs" : existing?.unit || "Pcs",
     amount,

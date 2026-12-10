@@ -55,6 +55,18 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: "Pcs",
         allowNull: true,
       },
+      // Purchase quantity (`quantity`) minus reduce quantity (shortage,
+      // damage, …). Stored so the table and reports read it directly.
+      reduceQuantity: {
+        type: DataTypes.INTEGER(10),
+        defaultValue: 0,
+        allowNull: true,
+      },
+      netQuantity: {
+        type: DataTypes.INTEGER(10),
+        defaultValue: 0,
+        allowNull: true,
+      },
       amount: {
         type: DataTypes.INTEGER(10),
         defaultValue: 0,

@@ -2053,6 +2053,27 @@ const migrateLegacyDevicePunches = async () => {
   );
 };
 
+const ensureItemRequisitionQuantityColumns = async () => {
+  const queryInterface = db.sequelize.getQueryInterface();
+  const tableName = db.itemRequisition.getTableName();
+  const tableDefinition = await queryInterface.describeTable(tableName);
+
+  for (const columnName of ["reduceQuantity", "netQuantity"]) {
+    if (!tableDefinition[columnName]) {
+      await queryInterface.addColumn(tableName, columnName, {
+        type: DataTypes.INTEGER(10),
+        defaultValue: 0,
+        allowNull: true,
+      });
+    }
+  }
+
+  // Old rows have no reduction, so net equals the purchase quantity.
+  await db.sequelize.query(
+    `UPDATE \`${tableName}\` SET netQuantity = quantity WHERE netQuantity IS NULL OR (netQuantity = 0 AND quantity > 0 AND (reduceQuantity IS NULL OR reduceQuantity = 0))`,
+  );
+};
+
 const ensureHolidayRangeColumns = async () => {
   const queryInterface = db.sequelize.getQueryInterface();
   const tableName = db.holiday.getTableName();
@@ -4884,6 +4905,7 @@ prepareAttendanceUserKey()
     await seedMarketingPlatforms();
     await linkDollarSupplierDuesToMarketingExpenses();
     await ensureHolidayRangeColumns();
+    await ensureItemRequisitionQuantityColumns();
     await ensureAttendanceColumns();
     await migrateLegacyDevicePunches();
     await ensurePerformanceTrackerEntryColumns();
